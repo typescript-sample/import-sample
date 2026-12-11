@@ -1,5 +1,151 @@
 # import-sample
 
+A TypeScript batch importer that reads fixed-width text files and writes user records to a MySQL table named `userimport`.
+
+The application-specific implementation is intentionally small. It composes reusable functionality from `import-service`, `mysql2-core`, `validation-core`, `logger-core`, and `config-plus`, while defining the user record contract in `src/user/user.ts`.
+
+## What the application does
+
+At startup, `src/app.ts` loads `.env`, merges application and environment configuration, creates file-based log writers and a MySQL connection pool, and constructs the user validator, transformer, and writer.
+
+It then scans the configured directory for files accepted by an `import-service` `NameChecker`. Each accepted file is processed sequentially:
+
+1. Open the file with `createReader`.
+2. Create a `UserImportService` for that file.
+3. Pass records through the fixed-width transformer and validator.
+4. Use the writer to persist records to `userimport`.
+5. Log the import totals, successes, and failures.
+
+A file-level exception is logged and the application proceeds to the next selected file. The directory-level routine closes the MySQL pool in its `finally` block. The top-level promise closes both log writers after the routine settles.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the code-level flow and [docs/DATA_CONTRACT.md](docs/DATA_CONTRACT.md) for the file/database contract.
+
+## Project structure
+
+```text
+src/
+  app.ts                 Application bootstrap and directory/file orchestration
+  config.ts              Default configuration and named environment overrides
+  user/
+    index.ts             Public barrel exports for the user module
+    port.ts              User-related interfaces
+    service.ts           UserImportService adapter over ImportService
+    transformer.ts       FixedLengthTransformer configured with userModel
+    user.ts              User type and fixed-width field metadata
+    validator.ts         Validator configured with userModel
+    writer.ts            MySQLWriter configured for userimport
+```
+
+Other project files:
+
+- `package.json`: runtime dependencies and npm scripts.
+- `tsconfig.json`: strict TypeScript compiler configuration.
+- `.prettierrc.json`: formatting preferences.
+- `webpack.config.js`: Node-targeted Webpack build.
+
+## Data formats
+
+### Fixed-width input record
+
+`src/user/user.ts` declares fields in this order:
+
+| Field         | TypeScript type               | Input width | Required     | Additional model metadata |
+| ------------- | ----------------------------- | ----------: | ------------ | ------------------------- |
+| `id`          | `string`                      |          11 | Yes          | `key: true`               |
+| `username`    | `string`                      |          10 | Yes          | —                         |
+| `email`       | `string` (optional property)  |          31 | Yes in model | —                         |
+| `phone`       | `string` (optional property)  |          20 | No           | —                         |
+| `status`      | `boolean` (optional property) |           5 | No           | No explicit `type` is set |
+| `createdDate` | `string` (optional property)  |          10 | No           | `type: "date"`            |
+
+The widths add up to 87 characters. They describe the fixed-width model used by `FixedLengthTransformer`; they are **not** the database column lengths. The exact parsing details (including padding, trimming, encoding, and handling malformed rows) are supplied by the external `import-service` implementation and are not present in this repository.
+
+Note that `email` is optional in the TypeScript interface (`email?: string`) but required in `userModel`. The model is passed to both the transformer and validator, so do not assume the TypeScript optional marker determines validation behavior.
+
+### MySQL table
+
+The database design supplied for this project is:
+
+```sql
+create table if not exists userimport (
+    id varchar(45) not null,
+    username varchar(45) not null,
+    email varchar(45) not null,
+    phone varchar(45),
+    status varchar(45),
+    createddate datetime,
+    primary key (id)
+);
+```
+
+`UserWriter` passes the table name `userimport` and `userModel` to `MySQLWriter`. The source does not define explicit per-column mapping or conversion rules.
+
+Important contract differences to resolve or preserve deliberately:
+
+- Input widths (`11`, `10`, `31`, `20`, `5`, `10`) differ from the SQL character capacities (`45` for the varchar columns).
+- `status` is typed as `boolean` in TypeScript, but its SQL column is `varchar(45)`. The fixed-width metadata does not declare a `type` for it. The accepted text values and database representation are not specified in this repository.
+- `createdDate` is a 10-character date field in the import model, while `createddate` is a SQL `datetime`. The source does not specify how a date-only value is converted to a datetime or what time component is stored.
+- The TypeScript property uses camel case (`createdDate`) while the SQL column is lowercase (`createddate`). No explicit mapping is shown; verify the actual `mysql2-core` behavior before changing this name.
+
+Do not silently change the file widths, requiredness, field order, status representation, date conversion, or database schema as part of an unrelated feature.
+
+## Configuration
+
+Defaults are declared in `src/config.ts`:
+
+| Setting                   | Default              |
+| ------------------------- | -------------------- |
+| Service name              | `import-user`        |
+| Input directory           | `./scan_dir/`        |
+| Input filename prefix     | `user_`              |
+| MySQL host / port         | `127.0.0.1` / `3306` |
+| MySQL database            | `masterdata`         |
+| Log directory             | `./log/`             |
+| Error log prefix / suffix | `error_` / `.txt`    |
+| Info log prefix / suffix  | `log_` / `.txt`      |
+
+The default configuration also contains a database username and password. Treat credentials as deployment secrets: do not copy real credentials into source control or documentation. Supply environment-specific values through the deployment environment and the project's configuration mechanism.
+
+`src/app.ts` calls `dotenv.config()` and passes `config`, `process.env`, `environments`, and `process.env.ENV` to `merge` from `config-plus`. The `sit` and `prd` objects in `src/config.ts` change logging to `INFO` and set `log.db` to `false`. Exact merge precedence and environment-selection semantics are defined by the external `config-plus` package, not by this repository; verify them before relying on a precedence rule.
+
+The configured input path includes a trailing slash, and the application constructs a filename using string concatenation (`directory + file`). Preserve the trailing separator or change the implementation to use `path.join` as a deliberate compatibility change.
+
+## Development commands
+
+The scripts defined in `package.json` are:
+
+```bash
+npm run dev      # nodemon + ts-node-dev, running src/app
+npm start        # same command as dev
+npm run build    # Webpack build using webpack.config.js
+npm run prod     # execute dist/app (Node resolves the .js output)
+npm test         # currently a placeholder that exits with an error
+npm run lint     # references .eslintrc.js
+```
+
+The supplied archive does not contain `.eslintrc.js`, and the `test` script is explicitly a placeholder. There are no test files in the supplied source tree. Do not report tests or lint as passing unless the missing configuration and actual checks have been supplied and run.
+
+## Documentation for contributors and AI agents
+
+- [AGENTS.md](AGENTS.md): repository-level instructions for AI coding agents.
+- [docs/architecture.md](docs/architecture.md): runtime flow and module responsibilities.
+- [docs/data_contract.md](docs/data_contract.md): fixed-width and SQL contracts, including known mismatches.
+- [docs/conventions.md](docs/coding-conventions.md): observed style and TypeScript conventions.
+- [docs/development.md](docs/feature-development.md): safe steps for adding or changing importer features.
+
+## Known limitations of the supplied source
+
+- The implementations of the imported third-party packages are not included, so their internal algorithms and boolean/positional constructor argument meanings cannot be established from this repository alone.
+- There is no automated test suite or test data in the archive.
+- There is no migration or schema-management code; the SQL definition above is supplied as the database contract.
+- The source does not document file encoding, line-ending policy, duplicate handling, transaction scope, retry policy, or whether writes are inserts, updates, or upserts. Confirm these with the dependency implementation and the target database before depending on them.
+
+## License
+
+MIT
+
+# import-sample
+
 A complete example demonstrating how to build a **fixed-length file import application** using the **import-service** framework and the **core-ts** ecosystem.
 
 This sample imports fixed-length text files, transforms each record into a TypeScript object, validates the data, and stores it in a MySQL database using a clean, streaming import pipeline.

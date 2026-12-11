@@ -18,7 +18,7 @@
     "dotenv": "^18.0.10",
     "import-service": "^0.2.8",
     "logger-core": "^0.5.3",
-    "mysql2": "^3.24.6",
+    "mysql2": "^3.26.6",
     "mysql2-core": "^0.5.1",
     "onecore": "^0.6.15",
     "validation-core": "^1.1.1"

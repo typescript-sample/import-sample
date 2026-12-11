@@ -1,7 +1,7 @@
 create table if not exists userimport (
     id varchar(45) not null,
-    username varchar(45),
-    email varchar(45),
+    username varchar(45) not null,
+    email varchar(45) not null,
     phone varchar(45),
     status varchar(45),
     createddate datetime,

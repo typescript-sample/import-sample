@@ -1,77 +1,58 @@
-# AI Project Guide
+# Instructions for AI Coding Agents
 
-## Purpose
+## Mission
 
-This repository is a small TypeScript/Node.js batch importer. It scans a configured directory for matching files, reads each file as an asynchronous stream of strings, transforms fixed-width records into `User` objects, validates them, and writes accepted records to the MySQL table `userimport`.
+Make changes that fit this repository's existing TypeScript importer architecture and coding style. Prefer small, local changes that reuse the existing import pipeline and external libraries. Do not redesign the application or invent dependency behavior without evidence.
 
-The project is intentionally built by composing focused `core-ts` packages. Preserve this composition style; do not turn the application into a large framework or move package-level responsibilities into unrelated layers.
+## Required reading
 
-## Read these documents before changing code
+Before changing code, read:
 
-1. [`docs/architecture.md`](docs/architecture.md) — components, dependencies, and runtime flow.
-2. [`docs/import-pipeline.md`](docs/import-pipeline.md) — how the file-import pipeline is assembled.
-3. [`docs/data-model.md`](docs/data-model.md) — the supplied MySQL schema, TypeScript model, fixed-width layout, and unresolved mismatches.
-4. [`docs/coding-conventions.md`](docs/coding-conventions.md) — observed TypeScript and formatting conventions.
-5. [`docs/operations.md`](docs/operations.md) — configuration, directories, logging, and build/run commands.
-6. [`docs/feature-development.md`](docs/feature-development.md) — a safe workflow for adding features in the existing style.
+1. `README.md` for the project overview, commands, and operational limits.
+2. `docs/architecture.md` for the runtime flow and module responsibilities.
+3. `docs/data_contract.md` before changing record fields, fixed widths, validation, or SQL writes.
+4. `docs/coding-conventions.md` for the observed coding style.
+5. `docs/feature-development.md` for the recommended implementation and review sequence.
 
-## Source-of-truth rules
+## Ground rules
 
-- Treat the current source code as authoritative for existing implementation behavior.
-- Treat the supplied `userimport` DDL in `docs/data-model.md` as the database schema for this project.
-- Treat `userModel` in `src/user/user.ts` as the current fixed-width import/validation metadata. Its `length` values describe the import record layout; do **not** assume they are MySQL column sizes.
-- Treat the TypeScript `User` interface as the current compile-time shape, but do not assume it agrees with the runtime transformer, validator, or database writer. The known discrepancies are recorded in `docs/data-model.md` and must be considered before changing the affected fields.
-- Third-party package implementation details are not included in this repository. Do not guess the meaning of positional boolean/number arguments or undocumented callback behavior. Preserve existing calls unless the package API has been verified from its installed version's typings, source, or documentation.
+- Treat the actual TypeScript source and the supplied SQL design as the authoritative project-specific evidence.
+- Keep the fixed-width text format distinct from the MySQL schema. Model `length` values are input-record widths, not SQL `varchar` capacities.
+- Preserve the existing field order, widths, required flags, and conversions unless the task explicitly requests a data-contract change.
+- Preserve the current pipeline: reader -> transformer -> validator/import service -> error handling -> writer, unless the requested feature requires a documented architectural change.
+- Use the existing external packages for import, validation, logging, configuration, and MySQL writing when their existing APIs meet the requirement.
+- Do not guess what positional or boolean constructor arguments in external packages mean. Inspect the installed package types/documentation or obtain authoritative dependency documentation before changing them.
+- Do not claim transactionality, retry guarantees, atomic file processing, deduplication, upsert behavior, or a particular error-row policy unless verified in the dependency implementation or tests.
+- Do not introduce a new framework, ORM, validation framework, or logging abstraction for a small feature without a concrete requirement.
+- Never put deployment credentials in source code, examples, or generated docs. The checked-in default config currently contains a database password placeholder/value; do not reproduce it.
 
-## Architectural rules
+## Implementation conventions
 
-- Keep the application entry point and orchestration in `src/app.ts`.
-- Keep user-specific model and import components under `src/user/`.
-- Follow the existing adapter/subclass pattern where appropriate: user-specific classes extend the relevant package class and pass the shared `userModel` metadata.
-- Keep file reading, transformation, validation, import orchestration, database writing, logging, and configuration as separate responsibilities.
-- Reuse the existing `import-service`, `mysql2-core`, `validation-core`, `onecore`, and logging abstractions when they fit. Do not replace them with a new framework or a second database abstraction without a concrete requirement.
-- Keep the per-file processing loop sequential unless a feature explicitly requires concurrency and its database, ordering, and error-handling implications have been designed.
-- Do not add application-specific SQL or data conversion to the wrong layer. Database writes belong in a writer; fixed-width parsing belongs in a transformer/model definition; validation belongs in a validator; orchestration belongs in the service or entry point as appropriate.
+- Use TypeScript and retain `strict: true` compatibility.
+- Follow the repository's formatting: two spaces, double quotes, no semicolons, trailing commas, and the configured 160-character print width.
+- Use `PascalCase` for classes and interfaces, `camelCase` for variables/properties/functions, and lower camel case for model constants such as `userModel`.
+- Prefer the existing thin-adapter style: extend the relevant package class and pass the project model/configuration to `super(...)` rather than duplicating library behavior.
+- Keep each concern in its existing module: record/type metadata in `user.ts`, transformation in `transformer.ts`, validation in `validator.ts`, persistence in `writer.ts`, orchestration in `service.ts`, and application wiring in `app.ts`.
+- Update the `src/user/index.ts` barrel when adding a user-module export intended to be consumed through `./user`.
+- Use the existing async APIs and declared Promise/AsyncIterable types. Do not convert the sequential import loop to concurrency without reviewing database capacity, ordering requirements, error handling, and the external service's safety.
+- Keep logging consistent with existing `logger.info` and `logger.error` usage. Do not log secrets or full sensitive user records.
 
-## TypeScript and style rules
+## Data-contract safety checks
 
-- Use strict TypeScript. Avoid `any`; define or reuse interfaces for data passed between components.
-- Use the existing import style, double-quoted strings, no semicolons, two-space indentation, and trailing commas where Prettier applies them.
-- Use `PascalCase` for classes and interfaces, and `camelCase` for variables, functions, and properties.
-- Use `async`/`await` and explicit Promise/return types in the style already present.
-- Prefer relative imports without file extensions, as in the current source.
-- Export public user-domain components through `src/user/index.ts` when they are intended to be imported from the user module. Keep internal-only components out of the barrel unless needed.
-- Do not introduce a new formatting, linting, or test framework merely to add one feature.
+The current model and supplied SQL schema are not identical:
 
-## Adding a feature
+- Input widths: `id` 11, `username` 10, `email` 31, `phone` 20, `status` 5, `createdDate` 10.
+- SQL varchar capacities: `id`, `username`, `email`, `phone`, and `status` are 45 characters.
+- `status` is `boolean` in the TypeScript interface but has no explicit model `type` and is stored in SQL `varchar(45)`.
+- `createdDate` is represented as a 10-character `date` in the input model but SQL uses `datetime`.
+- `email` is optional in the TypeScript interface but required in `userModel` and SQL.
 
-Before editing:
+Before changing these, state the intended record format and database representation, update all affected layers, and add tests or an explicit verification plan. Do not silently normalize one side to match the other.
 
-1. Identify the input contract and whether the feature belongs to file selection, reading, transformation, validation, import orchestration, persistence, configuration, or logging.
-2. Read the relevant source files and the corresponding reference document above.
-3. Check whether the feature changes the fixed-width file layout, the `User` object, the MySQL table, or more than one of them. Keep those contracts aligned deliberately.
-4. Check the actual installed package API before changing calls to external `core-ts` packages.
+## Before finishing a change
 
-While editing:
-
-1. Make the smallest cohesive change in the existing layer.
-2. Reuse `userModel` when the same field metadata is needed by transformer, validator, and writer.
-3. Update `src/user/index.ts` only for intended public exports.
-4. Update the appropriate docs when behavior, schema, configuration, or conventions change.
-5. Do not invent status values, date formats, import-file record lengths, or error semantics that are not specified by code or requirements.
-
-After editing:
-
-1. Run the build/type checks supported by the available dependencies.
-2. Review the generated diff for accidental changes to existing behavior.
-3. Do not report `npm test` as successful: the current `test` script is a placeholder that intentionally exits with an error.
-4. The current `lint` script points to `.eslintrc.js`, which is not present in the supplied project archive. Confirm the configuration exists before claiming lint passed.
-5. Report any checks that could not be run and any unresolved schema or package-API assumptions.
-
-## Known issues to preserve as explicit questions
-
-- `User.id` is typed as `string`, while `userModel.id` declares `type: "number"`; the SQL column is `varchar(45)`.
-- `User.status` is typed as `boolean`, while `userModel.status` declares no conversion type and the SQL column is `varchar(45)`.
-- `User.email` is optional in TypeScript, while `userModel.email` is marked `required: true`.
-- `createdDate` in TypeScript/model differs in casing from the SQL column `createddate`; verify the actual `mysql2-core` column mapping before introducing a rename.
-- The meanings of `new UserImportService(..., 3, ...)`, `super(1, ...)`, and the final `true` arguments passed to `Validator` and `MySQLWriter` are not defined in this repository. Do not infer their meaning.
+1. Review the diff for unrelated changes and accidental credential exposure.
+2. Check TypeScript types and imports. The project has strict compiler settings.
+3. Add or update tests where a test harness is available. The current `npm test` is only a failing placeholder, so do not use it as evidence of correctness.
+4. Run the build/lint checks only when dependencies and required configuration are available. `npm run lint` references `.eslintrc.js`, which is absent from the supplied archive.
+5. Report exactly what was changed, which checks actually ran, their results, and any unresolved dependency or data-contract assumptions.

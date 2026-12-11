@@ -13,7 +13,7 @@ export const userModel: FixedLengthAttributes = {
   id: {
     key: true,
     length: 11,
-    type: "number",
+    required: true,
   },
   username: {
     length: 10,

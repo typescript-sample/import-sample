@@ -1,75 +1,75 @@
-# Coding Conventions Observed in This Project
+# Coding Conventions Observed in This Repository
 
-This document records conventions visible in the supplied repository. Prefer consistency with these conventions over introducing a new style.
+These conventions are derived from the supplied source and `.prettierrc.json` / `tsconfig.json`. Follow them when adding code.
 
 ## Formatting
 
-The repository's `.prettierrc.json` specifies:
+The checked-in Prettier configuration specifies:
 
-- `printWidth`: 160
-- `tabWidth`: 2
-- `trailingComma`: `"all"`
-- `semi`: `false`
-- `singleQuote`: `false`
+- `printWidth: 160`
+- `tabWidth: 2`
+- `trailingComma: "all"`
+- `semi: false`
+- `singleQuote: false`
 
-Therefore, use two spaces, double-quoted strings, no semicolons, and trailing commas where applicable. Keep lines within the configured width where practical.
+Use two spaces, double-quoted strings, no statement-ending semicolons, and trailing commas where Prettier applies them.
 
 ## Naming
 
-- Classes and interfaces use `PascalCase`: `UserImportService`, `UserTransformer`, `UserWriter`, `UserValidator`, `User`.
-- Variables, parameters, functions, and properties use `camelCase`: `importDirectory`, `filename`, `createdDate`, `progressSize`.
-- Files are lowercase and use descriptive names: `service.ts`, `transformer.ts`, `validator.ts`, `writer.ts`, `user.ts`, `port.ts`.
-- A feature-specific module groups related files under a directory such as `src/user/`.
+- Classes and interfaces: `PascalCase` (`UserImportService`, `UserValidator`, `User`).
+- Variables, functions, fields, and properties: `camelCase` (`importDirectory`, `createdDate`, `errorHandler`).
+- Model metadata constants: lower camel case (`userModel`).
+- Source filenames: lower case, with one responsibility per file (`transformer.ts`, `validator.ts`, `writer.ts`).
+- No `I` prefix is used for interfaces in the supplied source.
+
+## TypeScript
+
+The compiler configuration uses:
+
+- `strict: true`
+- `target: "es6"`
+- `module` and `moduleResolution`: `node16`
+- `esModuleInterop: true`
+- `skipLibCheck: true`
+- `forceConsistentCasingInFileNames: true`
+- `experimentalDecorators: true`
+- `emitDecoratorMetadata: true`
+
+Keep types explicit at module boundaries. Preserve optional property markers and Promise/AsyncIterable return types where appropriate.
 
 ## Imports and exports
 
-- Use ES module `import`/`export` syntax.
-- Keep third-party package imports before relative project imports, following `src/app.ts`.
-- Use relative imports without `.ts` extensions.
-- Use a module `index.ts` as a barrel for the public exports intended by that module.
-- The current `src/user/index.ts` exports service, model, validator, and writer. `port.ts` and `transformer.ts` are imported directly where needed and are not currently barrel-exported.
+- Use ES module `import` / `export` syntax.
+- External package imports appear before local project imports in the existing files.
+- Use relative imports for project modules.
+- `src/user/index.ts` is the barrel for the service, user model, validator, and writer. It currently does not re-export `port.ts` or `transformer.ts`; `app.ts` imports `UserTransformer` directly from `./user/transformer`.
 
-## Types and asynchronous code
+## Class design
 
-- `tsconfig.json` enables `strict` mode. Preserve explicit types and avoid `any`.
-- Use interfaces to define domain records and collaborator contracts.
-- Use `Promise<T>` for asynchronous interface methods, as in `UserValidator`, `UserTransformer`, `UserWriter`, and `UserService`.
-- Use `async`/`await` for asynchronous orchestration.
-- Prefer the existing generic package abstractions and subclass adapters when building a component that fits the same role.
+The user module follows a thin-adapter pattern:
 
-## Class and adapter pattern
+- `UserTransformer` extends `FixedLengthTransformer<User>` and passes `userModel` to `super`.
+- `UserValidator` extends `Validator<User>` and passes `userModel` plus `true` to `super`.
+- `UserWriter` extends `MySQLWriter<User>` and passes the pool, table name, model, and `true` to `super`.
+- `UserImportService` extends `ImportService<User, string>` and forwards its constructor dependencies to `super`.
 
-The user module uses small subclasses that configure reusable package implementations:
+Prefer this pattern over duplicating generic package functionality. Do not change positional constructor arguments or boolean flags without verifying the exact dependency version's API.
 
-```ts
-export class UserTransformer extends FixedLengthTransformer<User> {
-  constructor() {
-    super(userModel)
-  }
-}
-```
+## Separation of concerns
 
-```ts
-export class UserWriter extends MySQLWriter<User> {
-  constructor(pool: Pool) {
-    super(pool, "userimport", userModel, true)
-  }
-}
-```
+Keep the existing responsibilities clear:
 
-Follow this pattern when the new component is genuinely an adapter to an existing package class. Keep domain-specific rules in the domain layer and avoid unnecessary wrappers that add no behavior or configuration.
+- `user.ts`: domain interface and fixed-width metadata.
+- `transformer.ts`: record-to-object transformation adapter.
+- `validator.ts`: validation adapter.
+- `writer.ts`: MySQL writer adapter.
+- `service.ts`: import service adapter.
+- `port.ts`: local interfaces describing service roles.
+- `app.ts`: configuration, dependency construction, and orchestration.
 
-## Error and log style
+## Asynchronous flow and logging
 
-- Log operational events through the configured `logger` in `app.ts`.
-- Use `logger.info(...)` for service start/end, file start, and import result messages.
-- Use `logger.error(...)` for caught file and service errors.
-- The current application formats caught errors with `toString(err)` from `import-service`.
-- Preserve enough context in error messages to identify the service or file involved.
-
-## Comments and tests
-
-- The supplied source contains few comments; keep code self-explanatory and add comments for non-obvious behavior or constraints.
-- No test files or test framework are present in the supplied archive.
-- The package's `test` script is a placeholder (`echo ... && exit 1`), not a functioning test suite.
-- Add tests only when a test framework and project convention have been selected; do not claim tests passed by running the placeholder script.
+- Use `async` / `await` for I/O operations as the current orchestration does.
+- The current directory import loop processes files sequentially. Do not introduce concurrency casually.
+- Use `logger.info` for progress and successful import summaries, and `logger.error` for caught failures.
+- Avoid logging credentials or unnecessary personal data from user records.
