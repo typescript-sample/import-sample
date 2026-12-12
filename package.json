@@ -16,7 +16,7 @@
   "dependencies": {
     "config-plus": "^0.1.2",
     "dotenv": "^18.0.10",
-    "import-service": "^0.2.8",
+    "import-service": "^0.2.9",
     "logger-core": "^0.5.3",
     "mysql2": "^3.26.6",
     "mysql2-core": "^0.5.1",
@@ -28,9 +28,9 @@
     "ts-loader": "^9.6.2",
     "ts-node-dev": "^2.0.0",
     "typescript": "^6.0.3",
-    "webpack": "^5.112.2",
-    "webpack-bundle-analyzer": "^5.4.2",
-    "webpack-cli": "^7.3.1",
-    "webpack-dev-server": "^6.1.0"
+    "webpack": "^5.113.0",
+    "webpack-bundle-analyzer": "^5.4.3",
+    "webpack-cli": "^7.3.3",
+    "webpack-dev-server": "^6.2.1"
   }
 }
